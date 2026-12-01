@@ -2,48 +2,47 @@
 package api
 
 import (
-	"encoding/base64"
 	"fmt"
-	"strings"
+	"io"
+	"net/http"
+	"net/url"
 
 	"github.com/cli/go-gh/v2/pkg/api"
 )
 
-// contentsResponse matches the GitHub Contents API shape.
-type contentsResponse struct {
-	Content  string `json:"content"`
-	Encoding string `json:"encoding"`
-	Message  string `json:"message"` // populated on error
+// readmePath returns the API path of the README for owner/repo at ref.
+func readmePath(owner, repo, ref string) string {
+	path := fmt.Sprintf("repos/%s/%s/readme", url.PathEscape(owner), url.PathEscape(repo))
+	if ref != "" {
+		path += "?ref=" + url.QueryEscape(ref)
+	}
+
+	return path
 }
 
-// GetReadme fetches and decodes the README content for owner/repo.
+// GetReadme fetches the README content for owner/repo on host.
 // If ref is non-empty the file is fetched at that ref.
-func GetReadme(owner, repo, ref string) (string, error) {
-	client, err := api.DefaultRESTClient()
+func GetReadme(host, owner, repo, ref string) (string, error) {
+	client, err := api.NewRESTClient(api.ClientOptions{
+		Host: host,
+		// The raw media type also works for files over 1 MB, which the
+		// default JSON response leaves empty.
+		Headers: map[string]string{"Accept": "application/vnd.github.raw+json"},
+	})
 	if err != nil {
 		return "", fmt.Errorf("creating API client: %w", err)
 	}
 
-	path := fmt.Sprintf("repos/%s/%s/readme", owner, repo)
-	if ref != "" {
-		path += "?ref=" + ref
-	}
-
-	var resp contentsResponse
-	if err := client.Get(path, &resp); err != nil {
+	resp, err := client.Request(http.MethodGet, readmePath(owner, repo, ref), nil)
+	if err != nil {
 		return "", fmt.Errorf("fetching README for %s/%s: %w", owner, repo, err)
 	}
+	defer resp.Body.Close()
 
-	if resp.Encoding != "base64" {
-		return "", fmt.Errorf("unexpected encoding %q", resp.Encoding)
-	}
-
-	// strip newlines in the base64 payload
-	raw := strings.ReplaceAll(resp.Content, "\n", "")
-	decoded, err := base64.StdEncoding.DecodeString(raw)
+	content, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("decoding README content: %w", err)
+		return "", fmt.Errorf("reading README for %s/%s: %w", owner, repo, err)
 	}
 
-	return string(decoded), nil
+	return string(content), nil
 }
