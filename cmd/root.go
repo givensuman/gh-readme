@@ -14,12 +14,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// version is set at release time with -ldflags.
+var version = "dev"
+
 var ref string
 
 var rootCmd = &cobra.Command{
-	Use:   "gh-readme [[host/]owner/repo]",
-	Short: "Render a GitHub repository's README in the terminal",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "gh-readme [[host/]owner/repo]",
+	Version: version,
+	Short:   "Render a GitHub repository's README in the terminal",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Arguments have parsed by now, so later errors don't need usage text.
 		cmd.SilenceUsage = true
